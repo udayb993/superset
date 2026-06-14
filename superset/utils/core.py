@@ -532,9 +532,7 @@ def generic_find_constraint_name(
     table: str, columns: set[str], referenced: str, database: SQLAlchemy
 ) -> str | None:
     """Utility to find a constraint name in alembic migrations"""
-    tbl = sa.Table(
-        table, database.metadata, autoload=True, autoload_with=database.engine
-    )
+    tbl = sa.Table(table, database.metadata, autoload_with=database.engine)
 
     for fk in tbl.foreign_key_constraints:
         if fk.referred_table.name == referenced and set(fk.column_keys) == columns:
@@ -664,22 +662,16 @@ timeout: type[TimerTimeout] | type[SigalrmTimeout] = (
 
 def pessimistic_connection_handling(some_engine: Engine) -> None:
     @event.listens_for(some_engine, "engine_connect")
-    def ping_connection(connection: Connection, branch: bool) -> None:
-        if branch:
-            # 'branch' refers to a sub-connection of a connection,
-            # we don't want to bother pinging on these.
-            return
-
-        # turn off 'close with result'.  This flag is only used with
-        # 'connectionless' execution, otherwise will be False in any case
-        save_should_close_with_result = connection.should_close_with_result
-        connection.should_close_with_result = False
-
+    def ping_connection(connection: Connection) -> None:
+        # NOTE: under SQLAlchemy 2.0 the ``engine_connect`` event handler
+        # receives a single ``connection`` argument (the legacy ``branch``
+        # parameter and ``connection.should_close_with_result`` flag were
+        # removed along with "connectionless" execution).
         try:
             # run a SELECT 1.   use a core select() so that
             # the SELECT of a scalar value without a table is
             # appropriately formatted for the backend
-            connection.scalar(select([1]))
+            connection.scalar(select(1))
         except exc.DBAPIError as err:
             # catch SQLAlchemy's DBAPIError, which is a wrapper
             # for the DBAPI's exception.  It includes a .connection_invalidated
@@ -691,12 +683,15 @@ def pessimistic_connection_handling(some_engine: Engine) -> None:
                 # itself and establish a new connection.  The disconnect detection
                 # here also causes the whole connection pool to be invalidated
                 # so that all stale connections are discarded.
-                connection.scalar(select([1]))
+                connection.scalar(select(1))
             else:
                 raise
         finally:
-            # restore 'close with result'
-            connection.should_close_with_result = save_should_close_with_result
+            # The ping above implicitly starts a transaction (autobegin) on the
+            # connection in SQLAlchemy 2.0. Roll it back so the connection is
+            # handed off to the caller in a clean, non-transactional state.
+            if connection.in_transaction():
+                connection.rollback()
 
     if some_engine.dialect.name == "sqlite":
 

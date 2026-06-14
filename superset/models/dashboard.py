@@ -32,6 +32,7 @@ from sqlalchemy import (
     Column,
     ForeignKey,
     Integer,
+    select,
     String,
     Table,
     Text,
@@ -431,8 +432,8 @@ class Dashboard(AuditMixinNullable, ImportExportMixin, Model):
 
     @classmethod
     def get(cls, id_or_slug: str | int) -> Dashboard:
-        qry = db.session.query(Dashboard).filter(id_or_slug_filter(id_or_slug))
-        return qry.one_or_none()
+        stmt = select(Dashboard).where(id_or_slug_filter(id_or_slug))
+        return db.session.scalars(stmt).one_or_none()
 
     def raise_for_access(self) -> None:
         """

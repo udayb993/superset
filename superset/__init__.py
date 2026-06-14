@@ -14,10 +14,22 @@
 # KIND, either express or implied.  See the License for the
 # specific language governing permissions and limitations
 # under the License.
+from flask_appbuilder import Model
 from werkzeug.local import LocalProxy
 
-from superset.app import create_app  # noqa: F401
-from superset.extensions import (
+# SQLAlchemy 2.0's "Annotated Declarative" mapping rejects mapped classes that
+# carry legacy type annotations not wrapped in ``Mapped[]``. Superset's models
+# predate that style (plain ``Column(...)`` attributes and ``declared_attr``
+# methods annotated ``-> sa.Column``), so opt every model into the documented
+# backwards-compatibility mode on the shared declarative base. This is set here,
+# at the root package, because importing any ``superset.*`` submodule executes
+# this file first, guaranteeing the flag is in place before any model class is
+# defined. It changes no runtime behaviour; it only tells the mapper to
+# disregard legacy annotations rather than interpret them as mapped columns.
+Model.__allow_unmapped__ = True
+
+from superset.app import create_app  # noqa: E402,F401
+from superset.extensions import (  # noqa: E402
     appbuilder,  # noqa: F401
     cache_manager,
     db,  # noqa: F401
@@ -28,7 +40,7 @@ from superset.extensions import (
     security_manager,  # noqa: F401
     talisman,  # noqa: F401
 )
-from superset.security import SupersetSecurityManager  # noqa: F401
+from superset.security import SupersetSecurityManager  # noqa: E402,F401
 
 # All of the fields located here should be considered legacy. The correct way
 # to declare "global" dependencies is to define it in extensions.py,

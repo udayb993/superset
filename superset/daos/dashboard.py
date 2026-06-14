@@ -22,6 +22,7 @@ from typing import Any
 
 from flask import g
 from flask_appbuilder.models.sqla.interface import SQLAInterface
+from sqlalchemy import select
 
 from superset import is_feature_enabled, security_manager
 from superset.commands.dashboard.exceptions import (
@@ -54,17 +55,19 @@ class DashboardDAO(BaseDAO[Dashboard]):
             # just get dashboard if it's uuid
             dashboard = Dashboard.get(id_or_slug)
         else:
-            query = (
-                db.session.query(Dashboard)
-                .filter(id_or_slug_filter(id_or_slug))
+            stmt = (
+                select(Dashboard)
+                .where(id_or_slug_filter(id_or_slug))
                 .outerjoin(Dashboard.owners)
                 .outerjoin(Dashboard.roles)
             )
             # Apply dashboard base filters
-            query = cls.base_filter("id", SQLAInterface(Dashboard, db.session)).apply(
-                query, None
+            stmt = cls.base_filter("id", SQLAInterface(Dashboard, db.session)).apply(
+                stmt, None
             )
-            dashboard = query.one_or_none()
+            # `.unique()` preserves the legacy Query's automatic entity de-duplication:
+            # the owners/roles outer joins can fan out to multiple rows per dashboard.
+            dashboard = db.session.scalars(stmt).unique().one_or_none()
         if not dashboard:
             raise DashboardNotFoundError()
 
@@ -163,16 +166,16 @@ class DashboardDAO(BaseDAO[Dashboard]):
     def validate_slug_uniqueness(slug: str) -> bool:
         if not slug:
             return True
-        dashboard_query = db.session.query(Dashboard).filter(Dashboard.slug == slug)
-        return not db.session.query(dashboard_query.exists()).scalar()
+        stmt = select(Dashboard).where(Dashboard.slug == slug)
+        return not db.session.scalar(select(stmt.exists()))
 
     @staticmethod
     def validate_update_slug_uniqueness(dashboard_id: int, slug: str | None) -> bool:
         if slug is not None:
-            dashboard_query = db.session.query(Dashboard).filter(
+            stmt = select(Dashboard).where(
                 Dashboard.slug == slug, Dashboard.id != dashboard_id
             )
-            return not db.session.query(dashboard_query.exists()).scalar()
+            return not db.session.scalar(select(stmt.exists()))
         return True
 
     @staticmethod
@@ -192,9 +195,9 @@ class DashboardDAO(BaseDAO[Dashboard]):
                 if isinstance(value, dict)
             ]
 
-            current_slices = (
-                db.session.query(Slice).filter(Slice.id.in_(slice_ids)).all()
-            )
+            current_slices = db.session.scalars(
+                select(Slice).where(Slice.id.in_(slice_ids))
+            ).all()
 
             dashboard.slices = current_slices
 
@@ -269,16 +272,15 @@ class DashboardDAO(BaseDAO[Dashboard]):
     @staticmethod
     def favorited_ids(dashboards: list[Dashboard]) -> list[FavStar]:
         ids = [dash.id for dash in dashboards]
-        return [
-            star.obj_id
-            for star in db.session.query(FavStar.obj_id)
-            .filter(
-                FavStar.class_name == FavStarClassName.DASHBOARD,
-                FavStar.obj_id.in_(ids),
-                FavStar.user_id == get_user_id(),
-            )
-            .all()
-        ]
+        return list(
+            db.session.scalars(
+                select(FavStar.obj_id).where(
+                    FavStar.class_name == FavStarClassName.DASHBOARD,
+                    FavStar.obj_id.in_(ids),
+                    FavStar.user_id == get_user_id(),
+                )
+            ).all()
+        )
 
     @classmethod
     def copy_dashboard(
@@ -424,15 +426,13 @@ class DashboardDAO(BaseDAO[Dashboard]):
 
     @staticmethod
     def remove_favorite(dashboard: Dashboard) -> None:
-        fav = (
-            db.session.query(FavStar)
-            .filter(
+        fav = db.session.scalars(
+            select(FavStar).where(
                 FavStar.class_name == FavStarClassName.DASHBOARD,
                 FavStar.obj_id == dashboard.id,
                 FavStar.user_id == get_user_id(),
             )
-            .one_or_none()
-        )
+        ).one_or_none()
         if fav:
             db.session.delete(fav)
 

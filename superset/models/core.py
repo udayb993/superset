@@ -401,7 +401,10 @@ class Database(Model, AuditMixinNullable, ImportExportMixin):  # pylint: disable
             # do not over-write the password with the password mask
             self.password = conn.password
         conn = conn.set(password=PASSWORD_MASK if conn.password else None)
-        self.sqlalchemy_uri = str(conn)  # hides the password
+        # The real password has already been replaced with PASSWORD_MASK above.
+        # render_as_string(hide_password=False) renders that mask literally;
+        # SQLAlchemy 2.0's str(URL) would otherwise re-mask it to ``***``.
+        self.sqlalchemy_uri = conn.render_as_string(hide_password=False)
 
     def get_effective_user(self, object_url: URL) -> str | None:
         """
@@ -993,7 +996,6 @@ class Database(Model, AuditMixinNullable, ImportExportMixin):  # pylint: disable
                 table.table,
                 meta,
                 schema=table.schema or None,
-                autoload=True,
                 autoload_with=engine,
             )
 

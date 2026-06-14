@@ -146,7 +146,9 @@ class CouchbaseEngineSpec(BasicParametersMixin, BaseEngineSpec):
                 query=query_params,
             )
         print(uri)
-        return str(uri)
+        # render_as_string(hide_password=False): SQLAlchemy 2.0's str(URL) masks
+        # the password as ``***``; this URI builds the real connection.
+        return uri.render_as_string(hide_password=False)
 
     @classmethod
     def get_parameters_from_uri(

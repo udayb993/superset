@@ -231,8 +231,12 @@ class BaseDatasource(AuditMixinNullable, ImportExportMixin):  # pylint: disable=
     def is_virtual(self) -> bool:
         return self.kind == DatasourceKind.VIRTUAL
 
+    # No ``-> RelationshipProperty`` return annotation: under SQLAlchemy 2.0 the
+    # declarative scanner interprets a ``declared_attr`` return annotation as a
+    # mapped type and requires ``Mapped[...]``. Leaving it unannotated keeps the
+    # relationship behaviour identical while avoiding ``MappedAnnotationError``.
     @declared_attr
-    def slices(self) -> RelationshipProperty:
+    def slices(self):
         return relationship(
             "Slice",
             overlaps="table",
@@ -1544,7 +1548,7 @@ class SqlaTable(
                 try:
                     # probe adhoc column type
                     tbl, _ = self.get_from_clause(template_processor)
-                    qry = sa.select([sqla_column]).limit(1).select_from(tbl)
+                    qry = sa.select(sqla_column).limit(1).select_from(tbl)
                     sql = self.database.compile_sqla_query(
                         qry,
                         catalog=self.catalog,

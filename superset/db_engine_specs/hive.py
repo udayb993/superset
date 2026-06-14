@@ -202,12 +202,15 @@ class HiveEngineSpec(PrestoEngineSpec):
             if table_exists:
                 raise SupersetException("Table already exists")
         elif to_sql_kwargs["if_exists"] == "replace":
-            with cls.get_engine(
-                database,
-                catalog=table.catalog,
-                schema=table.schema,
-            ) as engine:
-                engine.execute(f"DROP TABLE IF EXISTS {str(table)}")
+            with (
+                cls.get_engine(
+                    database,
+                    catalog=table.catalog,
+                    schema=table.schema,
+                ) as engine,
+                engine.begin() as conn,
+            ):
+                conn.execute(text(f"DROP TABLE IF EXISTS {str(table)}"))
 
         def _get_hive_type(dtype: np.dtype[Any]) -> str:
             hive_type_by_dtype = {
@@ -228,12 +231,15 @@ class HiveEngineSpec(PrestoEngineSpec):
         ) as file:
             pq.write_table(pa.Table.from_pandas(df), where=file.name)
 
-            with cls.get_engine(
-                database,
-                catalog=table.catalog,
-                schema=table.schema,
-            ) as engine:
-                engine.execute(
+            with (
+                cls.get_engine(
+                    database,
+                    catalog=table.catalog,
+                    schema=table.schema,
+                ) as engine,
+                engine.begin() as conn,
+            ):
+                conn.execute(
                     text(
                         f"""
                         CREATE TABLE {str(table)} ({schema_definition})
@@ -241,13 +247,15 @@ class HiveEngineSpec(PrestoEngineSpec):
                         LOCATION :location
                         """
                     ),
-                    location=upload_to_s3(
-                        filename=file.name,
-                        upload_prefix=app.config["CSV_TO_HIVE_UPLOAD_DIRECTORY_FUNC"](
-                            database, g.user, table.schema
+                    {
+                        "location": upload_to_s3(
+                            filename=file.name,
+                            upload_prefix=app.config[
+                                "CSV_TO_HIVE_UPLOAD_DIRECTORY_FUNC"
+                            ](database, g.user, table.schema),
+                            table=table,
                         ),
-                        table=table,
-                    ),
+                    },
                 )
 
     @classmethod

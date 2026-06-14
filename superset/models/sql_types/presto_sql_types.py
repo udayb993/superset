@@ -16,7 +16,7 @@
 # under the License.
 
 # pylint: disable=abstract-method
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from sqlalchemy.engine.interfaces import Dialect
 from sqlalchemy.sql.sqltypes import DATE, Integer, TIMESTAMP
@@ -113,6 +113,19 @@ class TimeStamp(TypeDecorator):
         """
         return f"TIMESTAMP '{value}'"
 
+    def literal_processor(self, dialect: Dialect) -> Callable[[Any], str]:
+        """
+        Render the value inline (``literal_binds``). Overridden directly because
+        under SQLAlchemy 2.0 the ``TIMESTAMP`` impl has its own literal processor
+        that would re-process (and reject) our pre-rendered ``TIMESTAMP '...'``
+        string; this bypasses it.
+        """
+
+        def process(value: Any) -> str:
+            return f"TIMESTAMP '{value}'"
+
+        return process
+
 
 class Date(TypeDecorator):
     """
@@ -129,3 +142,16 @@ class Date(TypeDecorator):
         as Presto does not support automatic casting.
         """
         return f"DATE '{value}'"
+
+    def literal_processor(self, dialect: Dialect) -> Callable[[Any], str]:
+        """
+        Render the value inline (``literal_binds``). Overridden directly because
+        under SQLAlchemy 2.0 the ``DATE`` impl has its own literal processor that
+        would re-process (and reject) our pre-rendered ``DATE '...'`` string;
+        this bypasses it.
+        """
+
+        def process(value: Any) -> str:
+            return f"DATE '{value}'"
+
+        return process

@@ -523,7 +523,8 @@ def test_get_columns_error(mocker: MockerFixture):
         "The specified table does not exist."
     )
     Row = namedtuple("Row", ["Column", "Type"])
-    mock_inspector.bind.execute().fetchall.return_value = [
+    mock_conn = mock_inspector.engine.connect.return_value.__enter__.return_value
+    mock_conn.execute.return_value.fetchall.return_value = [
         Row("field1", "row(a varchar, b date)"),
         Row("field2", "row(r1 row(a varchar, b varchar))"),
         Row("field3", "int"),
@@ -562,7 +563,12 @@ def test_get_columns_error(mocker: MockerFixture):
 
     _assert_columns_equal(actual, expected)
 
-    mock_inspector.bind.execute.assert_called_with('SHOW COLUMNS FROM schema."table"')
+    # The SHOW COLUMNS query now runs through a connection context manager and is
+    # wrapped in text(); assert on the rendered SQL of the executed clause.
+    assert (
+        str(mock_conn.execute.call_args[0][0])
+        == 'SHOW COLUMNS FROM schema."table"'
+    )
 
 
 def test_get_columns_expand_rows(mocker: MockerFixture):
@@ -672,21 +678,21 @@ def test_adjust_engine_params_fully_qualified() -> None:
     url = make_url("trino://user:pass@localhost:8080/system/default")
 
     uri = TrinoEngineSpec.adjust_engine_params(url, {})[0]
-    assert str(uri) == "trino://user:pass@localhost:8080/system/default"
+    assert uri.render_as_string(hide_password=False) == "trino://user:pass@localhost:8080/system/default"
 
     uri = TrinoEngineSpec.adjust_engine_params(
         url,
         {},
         schema="new_schema",
     )[0]
-    assert str(uri) == "trino://user:pass@localhost:8080/system/new_schema"
+    assert uri.render_as_string(hide_password=False) == "trino://user:pass@localhost:8080/system/new_schema"
 
     uri = TrinoEngineSpec.adjust_engine_params(
         url,
         {},
         catalog="new_catalog",
     )[0]
-    assert str(uri) == "trino://user:pass@localhost:8080/new_catalog/default"
+    assert uri.render_as_string(hide_password=False) == "trino://user:pass@localhost:8080/new_catalog/default"
 
     uri = TrinoEngineSpec.adjust_engine_params(
         url,
@@ -694,7 +700,7 @@ def test_adjust_engine_params_fully_qualified() -> None:
         catalog="new_catalog",
         schema="new_schema",
     )[0]
-    assert str(uri) == "trino://user:pass@localhost:8080/new_catalog/new_schema"
+    assert uri.render_as_string(hide_password=False) == "trino://user:pass@localhost:8080/new_catalog/new_schema"
 
 
 def test_adjust_engine_params_catalog_only() -> None:
@@ -706,21 +712,21 @@ def test_adjust_engine_params_catalog_only() -> None:
     url = make_url("trino://user:pass@localhost:8080/system")
 
     uri = TrinoEngineSpec.adjust_engine_params(url, {})[0]
-    assert str(uri) == "trino://user:pass@localhost:8080/system"
+    assert uri.render_as_string(hide_password=False) == "trino://user:pass@localhost:8080/system"
 
     uri = TrinoEngineSpec.adjust_engine_params(
         url,
         {},
         schema="new_schema",
     )[0]
-    assert str(uri) == "trino://user:pass@localhost:8080/system/new_schema"
+    assert uri.render_as_string(hide_password=False) == "trino://user:pass@localhost:8080/system/new_schema"
 
     uri = TrinoEngineSpec.adjust_engine_params(
         url,
         {},
         catalog="new_catalog",
     )[0]
-    assert str(uri) == "trino://user:pass@localhost:8080/new_catalog"
+    assert uri.render_as_string(hide_password=False) == "trino://user:pass@localhost:8080/new_catalog"
 
     uri = TrinoEngineSpec.adjust_engine_params(
         url,
@@ -728,7 +734,7 @@ def test_adjust_engine_params_catalog_only() -> None:
         catalog="new_catalog",
         schema="new_schema",
     )[0]
-    assert str(uri) == "trino://user:pass@localhost:8080/new_catalog/new_schema"
+    assert uri.render_as_string(hide_password=False) == "trino://user:pass@localhost:8080/new_catalog/new_schema"
 
 
 @pytest.mark.parametrize(

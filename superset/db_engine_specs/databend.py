@@ -265,7 +265,12 @@ class DatabendConnectEngineSpec(BasicParametersMixin, DatabendEngineSpec):
         if not url_params.get("database"):
             url_params["database"] = "__default__"
         url_params.pop("encryption", None)
-        return str(URL(f"{cls.engine}", **url_params))
+        # URL.create + render_as_string(hide_password=False): SQLAlchemy 2.0
+        # removed direct ``URL(...)`` construction and masks the password in
+        # ``str(URL)``; this URI is used to build the real connection.
+        return URL.create(f"{cls.engine}", **url_params).render_as_string(
+            hide_password=False
+        )
 
     @classmethod
     def get_parameters_from_uri(

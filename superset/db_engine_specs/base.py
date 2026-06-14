@@ -1651,7 +1651,11 @@ class BaseEngineSpec:  # pylint: disable=too-many-public-methods
             fields = cls._get_fields(cols)
 
         full_table_name = cls.quote_table(table, engine.dialect)
-        qry = select(fields).select_from(text(full_table_name))
+        # SQLAlchemy 2.0's ``select()`` takes columns as positional arguments
+        # rather than a single list, and no longer coerces a bare string. Expand
+        # the column list, and wrap the ``"*"`` default as a literal column.
+        select_exprs = fields if isinstance(fields, list) else [literal_column(fields)]
+        qry = select(*select_exprs).select_from(text(full_table_name))
 
         qry = qry.limit(limit)
         if latest_partition:
@@ -2368,17 +2372,18 @@ class BasicParametersMixin:
                 )
             query.update(cls.encryption_parameters)
 
-        return str(
-            URL.create(
-                f"{cls.engine}+{cls.default_driver}".rstrip("+"),  # type: ignore
-                username=parameters.get("username"),
-                password=parameters.get("password"),
-                host=parameters["host"],
-                port=parameters["port"],
-                database=parameters["database"],
-                query=query,
-            )
-        )
+        # NOTE: render_as_string(hide_password=False) — SQLAlchemy 2.0's
+        # ``str(URL)`` masks the password as ``***``; this URI is used to build
+        # the real connection, so the password must be rendered in full.
+        return URL.create(
+            f"{cls.engine}+{cls.default_driver}".rstrip("+"),  # type: ignore
+            username=parameters.get("username"),
+            password=parameters.get("password"),
+            host=parameters["host"],
+            port=parameters["port"],
+            database=parameters["database"],
+            query=query,
+        ).render_as_string(hide_password=False)
 
     @classmethod
     def get_parameters_from_uri(  # pylint: disable=unused-argument
